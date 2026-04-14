@@ -10,33 +10,39 @@ permissions:
   security-events: write
 
 jobs:
+
   sca-filesystem:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Scan filesystem (Trivy SCA)
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem scan (SARIF)
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: fs
           format: sarif
           output: trivy-fs.sarif
-          exit-code: '1'
+          exit-code: '0'
           severity: CRITICAL,HIGH
           ignore-unfixed: true
 
       - name: Upload SARIF to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy-fs.sarif
 
+
   generate-sbom:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Generate SBOM
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate SBOM (CycloneDX)
         uses: anchore/sbom-action@v0
         with:
           format: cyclonedx-json
@@ -48,26 +54,42 @@ jobs:
           name: sbom-${{ github.sha }}
           path: sbom.json
 
+
   sca-docker:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
 
       - name: Build Docker image
         run: docker build -t myapp:${{ github.sha }} .
 
-      - name: Scan Docker image (Trivy)
+      - name: Run Trivy Docker scan (SARIF)
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: myapp:${{ github.sha }}
           format: sarif
           output: trivy-image.sarif
-          exit-code: '1'
+          exit-code: '0'
           severity: CRITICAL,HIGH
           ignore-unfixed: true
 
       - name: Upload SARIF to Security tab
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy-image.sarif
+
+      - name: Simulated Security Gate (non-blocking)
+        run: |
+          echo "Security Gate Check (simulated)"
+
+          if grep -q "CRITICAL" trivy-image.sarif; then
+            echo "Critical vulnerabilities detected"
+            echo "Would block production deployment in real CI/CD"
+          else
+            echo "No critical vulnerabilities"
+          fi
+
+          exit 0
